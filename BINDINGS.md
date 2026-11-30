@@ -95,7 +95,8 @@ let listing = try listDir(dir: "./recipes")
 for entry in listing.entries {
     switch entry {
     case .recipe(let recipe): print("Recipe: \(recipe.name() ?? "Unknown")")
-    case .folder(let name, _, let recipeCount): print("Folder: \(name) (\(recipeCount))")
+    case .folder(let name, _, let recipeCount, let pictures):
+        print("Folder: \(name) (\(recipeCount)), picture: \(pictures.first ?? "none")")
     }
 }
 
@@ -217,7 +218,7 @@ val listing = listDir("./recipes")
 listing.entries.forEach { entry ->
     when (entry) {
         is FfiDirEntry.Recipe -> println("Recipe: ${entry.recipe.name()}")
-        is FfiDirEntry.Folder -> println("Folder: ${entry.name} (${entry.recipeCount})")
+        is FfiDirEntry.Folder -> println("Folder: ${entry.name} (${entry.recipeCount}), picture: ${entry.pictures.firstOrNull()}")
     }
 }
 
@@ -283,7 +284,8 @@ If you use ProGuard/R8, the AAR includes consumer rules. If needed manually:
 | `search(baseDir, query)` | Search for recipes matching a query |
 | `searchWithMetadataFilter(baseDir, query, filterJson)` | Search matching a query, keeping only recipes whose frontmatter satisfies a metadata filter (JSON grammar; empty `query` is a pure, frontmatter-only filter) |
 | `buildTree(baseDir)` | Build a hierarchical tree of recipes (reads every recipe in the subtree) |
-| `listDir(dir)` | List one folder without opening any file: its recipes (each reads its frontmatter on the first `name()`, `metadata()`, `titleImage()` or `tags()` call; `path()`, `fileName()`, `isMenu()` never do) and subfolders (with recursive recipe counts) |
+| `listDir(dir)` | List one folder without opening any file: its recipes (each reads its frontmatter on the first `name()`, `metadata()`, `titleImage()` or `tags()` call; `path()`, `fileName()`, `isMenu()` never do) and subfolders (with recursive recipe counts and folder pictures), plus the listed folder's own pictures |
+| `folderPictures(dir)` | A folder's own pictures, best first: files directly inside it named `folder` with jpg/jpeg/png/webp/heic (that order), name and extension in any ASCII case (`Folder.JPG` counts), paths in the file's own spelling. Hidden files, directories and `folder.1.jpg` never count. Take the first one the app can draw. Opens no file; `listDir` gives the same per subfolder without another read |
 | `countRecipes(dir)` | Count recipes under a folder by file name, without opening them |
 | `listMenusForDate(baseDirs, date)` | Find `.menu` files with a section header containing `date` |
 | `listMenusBetween(baseDirs, from, to)` | Find `.menu` files with a section dated in `from`...`to` (inclusive, `YYYY-MM-DD`), in one walk; returns each path with its parsed menu (scales not resolved) |
@@ -373,13 +375,14 @@ If you use ProGuard/R8, the AAR includes consumer rules. If needed manually:
 |-------|------|-------------|
 | `path` | `String` | The listed directory |
 | `entries` | `List<FfiDirEntry>` | Its children, sorted by file name |
+| `pictures` | `List<String>` | The listed folder's own pictures, best first (see `folderPictures`); at the top of a collection, the collection's picture |
 
 #### FfiDirEntry
 
 | Variant | Fields | Description |
 |---------|--------|-------------|
 | `Recipe` | `recipe: FfiRecipeEntry` | A .cook/.menu file directly in the folder, read lazily; listed even if its content can't be read (empty metadata) |
-| `Folder` | `name: String`, `path: String`, `recipeCount: UInt` | A subfolder; `recipeCount` includes nested recipes and files not downloaded yet |
+| `Folder` | `name: String`, `path: String`, `recipeCount: UInt`, `pictures: List<String>` | A subfolder; `recipeCount` includes nested recipes and files not downloaded yet; `pictures` are its own folder pictures, best first (see `folderPictures`), from the same read |
 
 #### FfiMenuMatch
 

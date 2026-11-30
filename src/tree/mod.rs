@@ -10,7 +10,7 @@ use thiserror::Error;
 
 mod listing;
 mod model;
-pub use listing::{count_recipes, list_dir, DirEntry, DirListing};
+pub use listing::{count_recipes, folder_pictures, list_dir, DirEntry, DirListing};
 pub use model::RecipeTree;
 
 /// Errors that can occur when building a recipe tree.

@@ -13,6 +13,7 @@
 //! - Companion files: the images that belong to a recipe, and where they
 //!   go on a rename
 //! - Resolving `@./path` references against the collection root
+//! - Folder pictures: `folder.jpg` and the like inside a folder
 //!
 //! ## Quick Start
 //!
@@ -76,4 +77,6 @@ pub use search::{
     filter_by_metadata, normalize_for_search, search, search_with_filter, Condition,
     MetadataFilter, OneOrMany,
 };
-pub use tree::{build_tree, count_recipes, list_dir, DirEntry, DirListing, RecipeTree};
+pub use tree::{
+    build_tree, count_recipes, folder_pictures, list_dir, DirEntry, DirListing, RecipeTree,
+};

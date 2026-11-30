@@ -1164,6 +1164,11 @@ public struct FfiDirListing {
      * Its recipes and subfolders, sorted by file name
      */
     public let entries: [FfiDirEntry]
+    /**
+     * The listed directory's own pictures, best first; at the top of a
+     * collection, the collection's picture
+     */
+    public let pictures: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -1173,9 +1178,14 @@ public struct FfiDirListing {
          */path: String, 
         /**
          * Its recipes and subfolders, sorted by file name
-         */entries: [FfiDirEntry]) {
+         */entries: [FfiDirEntry], 
+        /**
+         * The listed directory's own pictures, best first; at the top of a
+         * collection, the collection's picture
+         */pictures: [String]) {
         self.path = path
         self.entries = entries
+        self.pictures = pictures
     }
 
     
@@ -1195,13 +1205,15 @@ public struct FfiConverterTypeFfiDirListing: FfiConverterRustBuffer {
         return
             try FfiDirListing(
                 path: FfiConverterString.read(from: &buf), 
-                entries: FfiConverterSequenceTypeFfiDirEntry.read(from: &buf)
+                entries: FfiConverterSequenceTypeFfiDirEntry.read(from: &buf), 
+                pictures: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
     public static func write(_ value: FfiDirListing, into buf: inout [UInt8]) {
         FfiConverterString.write(value.path, into: &buf)
         FfiConverterSequenceTypeFfiDirEntry.write(value.entries, into: &buf)
+        FfiConverterSequenceString.write(value.pictures, into: &buf)
     }
 }
 
@@ -2212,9 +2224,9 @@ public enum FfiDirEntry {
     )
     /**
      * A subdirectory, with the number of recipes it holds however deeply
-     * nested.
+     * nested, and its own pictures (`folder.jpg` and the like), best first.
      */
-    case folder(name: String, path: String, recipeCount: UInt32
+    case folder(name: String, path: String, recipeCount: UInt32, pictures: [String]
     )
 
 
@@ -2240,7 +2252,7 @@ public struct FfiConverterTypeFfiDirEntry: FfiConverterRustBuffer {
         case 1: return .recipe(recipe: try FfiConverterTypeFfiRecipeEntry.read(from: &buf)
         )
         
-        case 2: return .folder(name: try FfiConverterString.read(from: &buf), path: try FfiConverterString.read(from: &buf), recipeCount: try FfiConverterUInt32.read(from: &buf)
+        case 2: return .folder(name: try FfiConverterString.read(from: &buf), path: try FfiConverterString.read(from: &buf), recipeCount: try FfiConverterUInt32.read(from: &buf), pictures: try FfiConverterSequenceString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -2256,11 +2268,12 @@ public struct FfiConverterTypeFfiDirEntry: FfiConverterRustBuffer {
             FfiConverterTypeFfiRecipeEntry.write(recipe, into: &buf)
             
         
-        case let .folder(name,path,recipeCount):
+        case let .folder(name,path,recipeCount,pictures):
             writeInt(&buf, Int32(2))
             FfiConverterString.write(name, into: &buf)
             FfiConverterString.write(path, into: &buf)
             FfiConverterUInt32.write(recipeCount, into: &buf)
+            FfiConverterSequenceString.write(pictures, into: &buf)
             
         }
     }
@@ -2833,6 +2846,23 @@ public func countRecipes(dir: String)throws  -> UInt32  {
 })
 }
 /**
+ * A folder's own pictures, best first: the files directly inside `dir`
+ * named `folder` with a picture extension (jpg, jpeg, png, webp, heic, in
+ * that order), name and extension in any ASCII case, so `Folder.JPG`
+ * counts. Paths keep the file's own spelling. Hidden files, directories and
+ * `folder.1.jpg` never count. Take the first one the app can draw. Opens no
+ * file; empty when the folder has none or can't be read. `list_dir` gives
+ * the same for each subfolder without another read.
+ */
+public func folderPictures(dir: String) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_cooklang_find_fn_func_folder_pictures(
+        FfiConverterString.lower(dir),uniffiCallStatus
+    )
+})
+}
+/**
  * Loads a recipe by name from the specified directories.
  *
  * Searches through the provided directories in order for a recipe file
@@ -2870,8 +2900,9 @@ public func libraryVersion() -> String  {
  * No file is opened: recipes at this level are listed by name, and each
  * one reads its frontmatter the first time `name()`, `metadata()`,
  * `titleImage()` or `tags()` is called on it. `path()`, `fileName()` and
- * `isMenu()` never touch the file. Subfolders are counted by file name.
- * Use this instead of `build_tree` to show one folder.
+ * `isMenu()` never touch the file. Subfolders are counted by file name,
+ * and come with their folder pictures (see `folder_pictures`), as does the
+ * listed directory. Use this instead of `build_tree` to show one folder.
  *
  * # Arguments
  * * `dir` - Directory to list
@@ -3132,13 +3163,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_cooklang_find_checksum_func_count_recipes() != 13747) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_cooklang_find_checksum_func_folder_pictures() != 62021) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_cooklang_find_checksum_func_get_recipe() != 6416) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_cooklang_find_checksum_func_library_version() != 3771) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_list_dir() != 51528) {
+    if (uniffi_cooklang_find_checksum_func_list_dir() != 24858) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_cooklang_find_checksum_func_list_menus_between() != 19402) {

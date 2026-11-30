@@ -1147,9 +1147,11 @@ mod tests {
         fs::create_dir_all(&laundry_dir).unwrap();
         create_test_recipe(&laundry_dir, "detergent", "Mix detergent");
         create_test_recipe(&laundry_dir, "softener", "Mix softener");
-        let household_picture = format!("{}/household/Folder.JPG", temp_path);
+        // Joined as the library joins them, so the test also holds on Windows.
+        let household = Utf8Path::new(temp_path).join("household");
+        let household_picture = household.join("Folder.JPG").to_string();
         fs::write(&household_picture, "image").unwrap();
-        let root_picture = format!("{}/folder.png", temp_path);
+        let root_picture = Utf8Path::new(temp_path).join("folder.png").to_string();
         fs::write(&root_picture, "image").unwrap();
 
         let listing = list_dir(temp_path.to_string()).unwrap();
@@ -1178,7 +1180,7 @@ mod tests {
         }
         assert_eq!(count_recipes(temp_path.to_string()).unwrap(), 3);
         assert_eq!(
-            folder_pictures(format!("{}/household", temp_path)),
+            folder_pictures(household.to_string()),
             vec![household_picture]
         );
         assert!(folder_pictures(laundry_dir).is_empty());

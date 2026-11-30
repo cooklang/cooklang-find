@@ -9,6 +9,7 @@ A Rust library for finding and managing [Cooklang](https://cooklang.org/) recipe
 - **Metadata Support**: Parse and access recipe metadata using the new frontmatter format
 - **Structured Menus**: Parse `.menu` meal plans into days, meals, and items, with recipe reference scaling
 - **Companion Files**: The title and step images that belong to a recipe, and where they go on a rename
+- **Folder Pictures**: A folder's own picture, `folder.jpg` and the like inside it
 - **Recipe References**: `@./path` references resolved with one root-relative rule
 - **Error Handling**: Comprehensive error handling with custom error types
 
@@ -269,6 +270,39 @@ for file in renamed_companions(recipe, Utf8Path::new("recipes/Mains/Noodles.cook
 }
 ```
 
+### Folder Pictures
+
+A folder can have a picture of its own: a file named `folder` with a
+picture extension, inside that folder (`Desserts/folder.jpg`). The name and
+the extension match in any letter case, and when there are several, the
+order is jpg, jpeg, png, webp, heic. `folder_pictures` returns them all,
+best first, so an application that can't draw one takes the next.
+`list_dir` gives the same for each subfolder (`DirEntry::Folder::pictures`)
+and for the listed folder itself (`DirListing::pictures`), from the reads it
+already makes to count recipes.
+
+```rust
+use cooklang_find::{folder_pictures, list_dir, DirEntry};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(picture) = folder_pictures("recipes/Desserts").first() {
+        println!("{picture}");
+    }
+
+    for entry in list_dir("recipes")?.entries {
+        if let DirEntry::Folder { name, pictures, .. } = entry {
+            println!("{name}: {:?}", pictures.first());
+        }
+    }
+    Ok(())
+}
+```
+
+Hidden files (`.folder.jpg`) and step images of a recipe called `folder`
+(`folder.1.jpg`) never count. Next to `folder.cook`, `folder.jpg` is both
+that recipe's title image and the folder's picture. See "Folder pictures"
+in the [Cooklang conventions](https://cooklang.org/docs/conventions/).
+
 ### Resolving References
 
 `@./sauces/Pesto{100%g}` in a recipe or menu names another file in the
@@ -345,6 +379,9 @@ Add @salt{1%tsp} to taste.
   order and `companion_files` lists them all, in that order
 - A `RecipeEntry` lists the folder once and shares it between `title_image`,
   `step_images` and `companion_files`
+- Folder pictures: `folder.ext` inside a folder, same extensions and order,
+  name and extension in any letter case (`folder_pictures`, and `pictures`
+  in `list_dir`)
 
 ## Error Handling
 

@@ -20,7 +20,8 @@ use crate::search::{
 };
 use crate::tree::{
     build_tree as build_tree_internal, count_recipes as count_recipes_internal,
-    list_dir as list_dir_internal, DirEntry, RecipeTree, TreeError,
+    folder_pictures as folder_pictures_internal, list_dir as list_dir_internal, DirEntry,
+    RecipeTree, TreeError,
 };
 use camino::{Utf8Path, Utf8PathBuf};
 use std::sync::Arc;
@@ -401,11 +402,12 @@ pub enum FfiDirEntry {
     /// A .cook/.menu file directly in the listed directory.
     Recipe { recipe: Arc<FfiRecipeEntry> },
     /// A subdirectory, with the number of recipes it holds however deeply
-    /// nested.
+    /// nested, and its own pictures (`folder.jpg` and the like), best first.
     Folder {
         name: String,
         path: String,
         recipe_count: u32,
+        pictures: Vec<String>,
     },
 }
 
@@ -416,6 +418,9 @@ pub struct FfiDirListing {
     pub path: String,
     /// Its recipes and subfolders, sorted by file name
     pub entries: Vec<FfiDirEntry>,
+    /// The listed directory's own pictures, best first; at the top of a
+    /// collection, the collection's picture
+    pub pictures: Vec<String>,
 }
 
 /// A companion file's current path and where it goes when its recipe is
@@ -817,8 +822,9 @@ pub fn build_tree(base_dir: String) -> Result<Arc<FfiRecipeTree>, CooklangError>
 /// No file is opened: recipes at this level are listed by name, and each
 /// one reads its frontmatter the first time `name()`, `metadata()`,
 /// `titleImage()` or `tags()` is called on it. `path()`, `fileName()` and
-/// `isMenu()` never touch the file. Subfolders are counted by file name.
-/// Use this instead of `build_tree` to show one folder.
+/// `isMenu()` never touch the file. Subfolders are counted by file name,
+/// and come with their folder pictures (see `folder_pictures`), as does the
+/// listed directory. Use this instead of `build_tree` to show one folder.
 ///
 /// # Arguments
 /// * `dir` - Directory to list
@@ -841,14 +847,33 @@ pub fn list_dir(dir: String) -> Result<FfiDirListing, CooklangError> {
                     name,
                     path,
                     recipe_count,
+                    pictures,
                 } => FfiDirEntry::Folder {
                     name,
                     path: path.to_string(),
                     recipe_count: recipe_count as u32,
+                    pictures: strings(pictures),
                 },
             })
             .collect(),
+        pictures: strings(listing.pictures),
     })
+}
+
+/// A folder's own pictures, best first: the files directly inside `dir`
+/// named `folder` with a picture extension (jpg, jpeg, png, webp, heic, in
+/// that order), name and extension in any ASCII case, so `Folder.JPG`
+/// counts. Paths keep the file's own spelling. Hidden files, directories and
+/// `folder.1.jpg` never count. Take the first one the app can draw. Opens no
+/// file; empty when the folder has none or can't be read. `list_dir` gives
+/// the same for each subfolder without another read.
+#[uniffi::export]
+pub fn folder_pictures(dir: String) -> Vec<String> {
+    strings(folder_pictures_internal(&dir))
+}
+
+fn strings(paths: Vec<Utf8PathBuf>) -> Vec<String> {
+    paths.into_iter().map(|p| p.to_string()).collect()
 }
 
 /// Counts the recipes under a directory, however deeply nested, without
@@ -1122,17 +1147,26 @@ mod tests {
         fs::create_dir_all(&laundry_dir).unwrap();
         create_test_recipe(&laundry_dir, "detergent", "Mix detergent");
         create_test_recipe(&laundry_dir, "softener", "Mix softener");
+        let household_picture = format!("{}/household/Folder.JPG", temp_path);
+        fs::write(&household_picture, "image").unwrap();
+        let root_picture = format!("{}/folder.png", temp_path);
+        fs::write(&root_picture, "image").unwrap();
 
         let listing = list_dir(temp_path.to_string()).unwrap();
 
         assert_eq!(listing.path, temp_path);
+        assert_eq!(listing.pictures, vec![root_picture]);
         assert_eq!(listing.entries.len(), 2);
         match &listing.entries[0] {
             FfiDirEntry::Folder {
-                name, recipe_count, ..
+                name,
+                recipe_count,
+                pictures,
+                ..
             } => {
                 assert_eq!(name, "household");
                 assert_eq!(*recipe_count, 2);
+                assert_eq!(pictures, &vec![household_picture.clone()]);
             }
             FfiDirEntry::Recipe { .. } => panic!("expected the household folder"),
         }
@@ -1143,6 +1177,11 @@ mod tests {
             FfiDirEntry::Folder { .. } => panic!("expected the pancakes recipe"),
         }
         assert_eq!(count_recipes(temp_path.to_string()).unwrap(), 3);
+        assert_eq!(
+            folder_pictures(format!("{}/household", temp_path)),
+            vec![household_picture]
+        );
+        assert!(folder_pictures(laundry_dir).is_empty());
     }
 
     #[test]

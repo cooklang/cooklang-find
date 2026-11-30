@@ -5,12 +5,13 @@
 //! (and, on iCloud, can trigger downloads of files nobody is looking at).
 //! [`list_dir`] reads only the folder being shown, and opens no file: recipes
 //! directly inside it read their frontmatter on first access, subfolders are
-//! only counted, by file name.
+//! only counted, by file name. The same reads find each folder's own
+//! picture ([`folder_pictures`]).
 //! <https://github.com/cooklang/cooklang-find/issues/17>,
 //! <https://github.com/cooklang/cooklang-find/issues/26>
 
 use super::TreeError;
-use crate::model::RecipeEntry;
+use crate::model::{RecipeEntry, IMAGE_EXTENSIONS};
 use crate::walk::is_recipe_file;
 use camino::{Utf8Path, Utf8PathBuf};
 use std::fs;
@@ -22,6 +23,10 @@ pub struct DirListing {
     pub path: Utf8PathBuf,
     /// Its recipes and subfolders, sorted by file name.
     pub entries: Vec<DirEntry>,
+    /// The listed directory's own pictures, best first (see
+    /// [`folder_pictures`]). At the top of a collection, this is the
+    /// collection's picture.
+    pub pictures: Vec<Utf8PathBuf>,
 }
 
 /// One child of a [`DirListing`].
@@ -39,6 +44,10 @@ pub enum DirEntry {
         path: Utf8PathBuf,
         /// Recipes in this folder, however deeply nested.
         recipe_count: usize,
+        /// The folder's own pictures (`folder.jpg` and the like, directly
+        /// inside it), best first; empty when it has none. See
+        /// [`folder_pictures`].
+        pictures: Vec<Utf8PathBuf>,
     },
 }
 
@@ -50,9 +59,10 @@ pub enum DirEntry {
 /// `tags()`), so only the rows that are shown cost a file read. A recipe whose
 /// content can't be read is still listed, so the recipe entries at a level
 /// always match that level's by-name count. Each subfolder gets a recursive
-/// [`count_recipes`], which looks at file names only. Folders without any
-/// recipe are listed too, with a count of `0`, so a folder picker can offer
-/// them.
+/// [`count_recipes`], which looks at file names only, and its
+/// [`folder_pictures`], taken from the same read of the subfolder. Folders
+/// without any recipe are listed too, with a count of `0`, so a folder
+/// picker can offer them.
 ///
 /// Hidden files and directories (name starting with `.`) are skipped, as
 /// they are by `build_tree`.
@@ -79,14 +89,21 @@ pub fn list_dir<P: AsRef<Utf8Path>>(dir: P) -> Result<DirListing, TreeError> {
 
     let mut children = visible_children(dir)?;
     children.sort();
+    let pictures = pictures_among(&children);
 
     let mut entries = Vec::new();
     for path in children {
         if path.is_dir() {
+            // One read of the subfolder serves both its count and its picture.
+            let (recipe_count, pictures) = match visible_children(&path) {
+                Ok(inside) => (count_among(&inside), pictures_among(&inside)),
+                Err(_) => (0, Vec::new()),
+            };
             entries.push(DirEntry::Folder {
                 name: path.file_name().unwrap_or_default().to_string(),
-                recipe_count: count_in(&path),
                 path,
+                recipe_count,
+                pictures,
             });
         } else if is_recipe_file(&path) {
             entries.push(DirEntry::Recipe(RecipeEntry::from_path_lazy(path)));
@@ -96,7 +113,38 @@ pub fn list_dir<P: AsRef<Utf8Path>>(dir: P) -> Result<DirListing, TreeError> {
     Ok(DirListing {
         path: dir.to_path_buf(),
         entries,
+        pictures,
     })
+}
+
+/// A folder's own pictures, best first: the files directly inside `dir`
+/// named `folder` with one of [`IMAGE_EXTENSIONS`] (`folder.jpg`,
+/// `folder.png`, ...), as in the Cooklang conventions' "Folder pictures".
+///
+/// - The name and the extension match in any ASCII case, so `Folder.JPG`
+///   counts. Paths keep the file's own spelling, so they also work on
+///   case-sensitive file systems.
+/// - The order is that of [`IMAGE_EXTENSIONS`]: `jpg`, `jpeg`, `png`,
+///   `webp`, `heic`. The first is the folder's picture; an application that
+///   can't draw it takes the next one.
+/// - Hidden files (`.folder.jpg`), directories, and step images of a recipe
+///   called `folder` (`folder.1.jpg`) never count. Next to `folder.cook`,
+///   `folder.jpg` is both that recipe's title image and the folder's
+///   picture.
+///
+/// Opens no file. Empty when `dir` has no picture or can't be read.
+/// [`list_dir`] gives the same pictures for the listed folder and each
+/// subfolder, without reading any folder twice.
+///
+/// ```no_run
+/// use cooklang_find::folder_pictures;
+///
+/// if let Some(picture) = folder_pictures("./recipes/Desserts").first() {
+///     println!("Desserts: {picture}");
+/// }
+/// ```
+pub fn folder_pictures<P: AsRef<Utf8Path>>(dir: P) -> Vec<Utf8PathBuf> {
+    visible_children(dir.as_ref()).map_or_else(|_| Vec::new(), |inside| pictures_among(&inside))
 }
 
 /// Counts the `.cook`/`.menu` files under `dir`, however deeply nested.
@@ -123,9 +171,11 @@ fn check_dir(dir: &Utf8Path) -> Result<(), TreeError> {
 }
 
 fn count_in(dir: &Utf8Path) -> usize {
-    let Ok(children) = visible_children(dir) else {
-        return 0;
-    };
+    visible_children(dir).map_or(0, |children| count_among(&children))
+}
+
+/// Recipes among the entries of one directory, however deeply nested.
+fn count_among(children: &[Utf8PathBuf]) -> usize {
     children
         .iter()
         .map(|path| {
@@ -136,6 +186,30 @@ fn count_in(dir: &Utf8Path) -> usize {
             }
         })
         .sum()
+}
+
+/// The folder pictures among the entries of one directory, best first, then
+/// by file name.
+fn pictures_among(children: &[Utf8PathBuf]) -> Vec<Utf8PathBuf> {
+    let mut found: Vec<(usize, &Utf8PathBuf)> = children
+        .iter()
+        .filter_map(|path| Some((picture_rank(path.file_name()?)?, path)))
+        .filter(|(_, path)| path.is_file())
+        .collect();
+    found.sort();
+    found.into_iter().map(|(_, path)| path.clone()).collect()
+}
+
+/// `folder.jpg` → 0 through `folder.heic` → 4, in any ASCII case; `None`
+/// for any other name, including `folder.1.jpg` and `.folder.jpg`.
+fn picture_rank(file_name: &str) -> Option<usize> {
+    let (stem, ext) = file_name.split_once('.')?;
+    if !stem.eq_ignore_ascii_case("folder") {
+        return None;
+    }
+    IMAGE_EXTENSIONS
+        .iter()
+        .position(|e| e.eq_ignore_ascii_case(ext))
 }
 
 /// Paths of the entries of `dir`, without hidden ones and without names that
@@ -182,6 +256,7 @@ mod tests {
                     name,
                     path,
                     recipe_count,
+                    ..
                 } if name == wanted => Some((path, *recipe_count)),
                 _ => None,
             })
@@ -379,5 +454,159 @@ mod tests {
         assert_eq!(recipe_names(&listing), vec!["pie", "week"]);
         assert_eq!(folder(&listing, "dessert").1, 1);
         assert_eq!(count_recipes(&root).unwrap(), 3);
+    }
+
+    /// File names of the named folder's pictures in `listing`.
+    fn pictures_of(listing: &DirListing, wanted: &str) -> Vec<String> {
+        listing
+            .entries
+            .iter()
+            .find_map(|e| match e {
+                DirEntry::Folder { name, pictures, .. } if name == wanted => Some(names(pictures)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no folder {wanted}"))
+    }
+
+    fn names(paths: &[Utf8PathBuf]) -> Vec<String> {
+        paths
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string())
+            .collect()
+    }
+
+    // Case tests never create two names that differ only in case: macOS and
+    // Windows file systems would treat them as one file.
+
+    #[test]
+    fn folder_picture_is_found_next_to_the_recipes() {
+        let (_tmp, root) = temp_dir();
+        let desserts = root.join("Desserts");
+        create_recipe(&desserts, "Crêpes.cook", "Make crêpes");
+        fs::write(desserts.join("Crêpes.jpg"), "image").unwrap();
+        fs::write(desserts.join("folder.jpg"), "image").unwrap();
+        fs::create_dir_all(root.join("Mains")).unwrap();
+
+        let listing = list_dir(&root).unwrap();
+
+        assert_eq!(pictures_of(&listing, "Desserts"), vec!["folder.jpg"]);
+        assert!(pictures_of(&listing, "Mains").is_empty());
+        // A folder picture is not a recipe and changes nothing else.
+        assert_eq!(folder(&listing, "Desserts").1, 1);
+        assert_eq!(recipe_names(&list_dir(&desserts).unwrap()), vec!["Crêpes"]);
+    }
+
+    #[test]
+    fn folder_picture_name_matches_in_any_case() {
+        let (_tmp, root) = temp_dir();
+        fs::create_dir_all(root.join("Drinks")).unwrap();
+        fs::write(root.join("Drinks/Folder.JPG"), "image").unwrap();
+
+        let listing = list_dir(&root).unwrap();
+
+        // Returned with its own spelling.
+        assert_eq!(pictures_of(&listing, "Drinks"), vec!["Folder.JPG"]);
+        assert_eq!(
+            folder_pictures(root.join("Drinks")),
+            vec![root.join("Drinks/Folder.JPG")]
+        );
+    }
+
+    #[test]
+    fn folder_pictures_come_in_extension_order_whatever_the_case() {
+        let (_tmp, root) = temp_dir();
+        let dir = root.join("Mixed");
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["folder.heic", "FOLDER.PNG", "folder.webp", "Folder.jpeg"] {
+            fs::write(dir.join(name), "image").unwrap();
+        }
+
+        assert_eq!(
+            names(&folder_pictures(&dir)),
+            vec!["Folder.jpeg", "FOLDER.PNG", "folder.webp", "folder.heic"]
+        );
+
+        fs::write(dir.join("folder.jpg"), "image").unwrap();
+        assert_eq!(names(&folder_pictures(&dir))[0], "folder.jpg");
+    }
+
+    #[test]
+    fn only_folder_with_a_picture_extension_counts() {
+        let (_tmp, root) = temp_dir();
+        let dir = root.join("Odd");
+        fs::create_dir_all(dir.join("folder.png")).unwrap(); // a directory
+        for name in [
+            ".folder.jpg",
+            "._folder.jpg",
+            "folder.1.jpg",
+            "folder.1.2.jpg",
+            "folder.gif",
+            "folder.jpg.bak",
+            "folder",
+            "myfolder.jpg",
+            "folders.jpg",
+            "cover.jpg",
+        ] {
+            fs::write(dir.join(name), "image").unwrap();
+        }
+
+        assert!(folder_pictures(&dir).is_empty());
+        assert!(pictures_of(&list_dir(&root).unwrap(), "Odd").is_empty());
+    }
+
+    #[test]
+    fn folder_jpg_next_to_folder_cook_serves_both() {
+        let (_tmp, root) = temp_dir();
+        let dir = root.join("Odd");
+        let recipe = create_recipe(&dir, "folder.cook", "Make it");
+        fs::write(dir.join("folder.jpg"), "image").unwrap();
+        fs::write(dir.join("folder.1.jpg"), "image").unwrap();
+
+        assert_eq!(
+            pictures_of(&list_dir(&root).unwrap(), "Odd"),
+            vec!["folder.jpg"]
+        );
+        let entry = RecipeEntry::from_path(recipe).unwrap();
+        assert_eq!(
+            entry.title_image().as_deref(),
+            Some(dir.join("folder.jpg").as_str())
+        );
+    }
+
+    #[test]
+    fn a_picture_deeper_down_is_not_the_folders() {
+        let (_tmp, root) = temp_dir();
+        let cakes = root.join("Desserts/Cakes");
+        create_recipe(&cakes, "Sponge.cook", "Bake");
+        fs::write(cakes.join("folder.jpg"), "image").unwrap();
+
+        let listing = list_dir(&root).unwrap();
+
+        assert!(pictures_of(&listing, "Desserts").is_empty());
+        assert_eq!(
+            pictures_of(&list_dir(root.join("Desserts")).unwrap(), "Cakes"),
+            vec!["folder.jpg"]
+        );
+    }
+
+    #[test]
+    fn listing_carries_the_listed_folders_own_picture() {
+        let (_tmp, root) = temp_dir();
+        create_recipe(&root, "Pancakes.cook", "Make pancakes");
+        fs::write(root.join("folder.webp"), "image").unwrap();
+
+        let listing = list_dir(&root).unwrap();
+
+        assert_eq!(listing.pictures, vec![root.join("folder.webp")]);
+        // Still not a listed entry.
+        assert_eq!(listing.entries.len(), 1);
+    }
+
+    #[test]
+    fn folder_pictures_of_a_missing_folder_is_empty() {
+        let (_tmp, root) = temp_dir();
+        assert!(folder_pictures(root.join("missing")).is_empty());
+        let file = create_recipe(&root, "pancakes.cook", "Make pancakes");
+        assert!(folder_pictures(&file).is_empty());
     }
 }

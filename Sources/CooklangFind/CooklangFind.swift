@@ -46,6 +46,13 @@ fileprivate extension ForeignBytes {
             data: rawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
         )
     }
+
+    init(mutableRawBufferPointer: UnsafeMutableRawBufferPointer) {
+        self.init(
+            len: Int32(mutableRawBufferPointer.count),
+            data: mutableRawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
+        )
+    }
 }
 
 // Converter for `&[u8]` / `[ByRef] bytes` arguments.
@@ -84,6 +91,21 @@ fileprivate enum FfiConverterByRefBytes: FfiConverter {
 
     static func write(_ value: Data, into buf: inout [UInt8]) {
         fatalError("ByRef bytes cannot be written to a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
+    }
+}
+
+// Converter for `&mut [u8]` / `[ByMutRef] bytes` arguments.
+//
+// Zero-copy and foreign -> Rust only, like `FfiConverterByRefBytes`, but the
+// buffer is writable: Rust's writes through the pointer land directly in the
+// caller's `Data`. The scope-bound `lower(_:_body:)` takes the `Data` `inout`
+// and runs the full FFI call inside `withUnsafeMutableBytes`, whose pointer is
+// only valid for the closure's duration.
+fileprivate enum FfiConverterByMutRefBytes {
+    static func lower<R>(_ value: inout Data, _ body: (ForeignBytes) throws -> R) rethrows -> R {
+        return try value.withUnsafeMutableBytes { rawBuf in
+            try body(ForeignBytes(mutableRawBufferPointer: rawBuf))
+        }
     }
 }
 
@@ -929,7 +951,7 @@ public func FfiConverterTypeFfiRecipeEntry_lift(_ handle: UInt64) throws -> FfiR
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFfiRecipeEntry_lower(_ value: FfiRecipeEntry) -> UInt64 {
+@Sendable public func FfiConverterTypeFfiRecipeEntry_lower(_ value: FfiRecipeEntry) -> UInt64 {
     return FfiConverterTypeFfiRecipeEntry.lower(value)
 }
 
@@ -1145,7 +1167,7 @@ public func FfiConverterTypeFfiRecipeTree_lift(_ handle: UInt64) throws -> FfiRe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFfiRecipeTree_lower(_ value: FfiRecipeTree) -> UInt64 {
+@Sendable public func FfiConverterTypeFfiRecipeTree_lower(_ value: FfiRecipeTree) -> UInt64 {
     return FfiConverterTypeFfiRecipeTree.lower(value)
 }
 
@@ -1228,7 +1250,7 @@ public func FfiConverterTypeFfiDirListing_lift(_ buf: RustBuffer) throws -> FfiD
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFfiDirListing_lower(_ value: FfiDirListing) -> RustBuffer {
+@Sendable public func FfiConverterTypeFfiDirListing_lower(_ value: FfiDirListing) -> RustBuffer {
     return FfiConverterTypeFfiDirListing.lower(value)
 }
 
@@ -1353,7 +1375,7 @@ public func FfiConverterTypeFfiMenu_lift(_ buf: RustBuffer) throws -> FfiMenu {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFfiMenu_lower(_ value: FfiMenu) -> RustBuffer {
+@Sendable public func FfiConverterTypeFfiMenu_lower(_ value: FfiMenu) -> RustBuffer {
     return FfiConverterTypeFfiMenu.lower(value)
 }
 
@@ -1422,7 +1444,7 @@ public func FfiConverterTypeFfiMenuMatch_lift(_ buf: RustBuffer) throws -> FfiMe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFfiMenuMatch_lower(_ value: FfiMenuMatch) -> RustBuffer {
+@Sendable public func FfiConverterTypeFfiMenuMatch_lower(_ value: FfiMenuMatch) -> RustBuffer {
     return FfiConverterTypeFfiMenuMatch.lower(value)
 }
 
@@ -1501,7 +1523,7 @@ public func FfiConverterTypeFfiMenuMeal_lift(_ buf: RustBuffer) throws -> FfiMen
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFfiMenuMeal_lower(_ value: FfiMenuMeal) -> RustBuffer {
+@Sendable public func FfiConverterTypeFfiMenuMeal_lower(_ value: FfiMenuMeal) -> RustBuffer {
     return FfiConverterTypeFfiMenuMeal.lower(value)
 }
 
@@ -1580,7 +1602,7 @@ public func FfiConverterTypeFfiMenuSection_lift(_ buf: RustBuffer) throws -> Ffi
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFfiMenuSection_lower(_ value: FfiMenuSection) -> RustBuffer {
+@Sendable public func FfiConverterTypeFfiMenuSection_lower(_ value: FfiMenuSection) -> RustBuffer {
     return FfiConverterTypeFfiMenuSection.lower(value)
 }
 
@@ -1679,7 +1701,7 @@ public func FfiConverterTypeFfiMetadata_lift(_ buf: RustBuffer) throws -> FfiMet
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFfiMetadata_lower(_ value: FfiMetadata) -> RustBuffer {
+@Sendable public func FfiConverterTypeFfiMetadata_lower(_ value: FfiMetadata) -> RustBuffer {
     return FfiConverterTypeFfiMetadata.lower(value)
 }
 
@@ -1737,7 +1759,7 @@ public func FfiConverterTypeFfiRenamedFile_lift(_ buf: RustBuffer) throws -> Ffi
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFfiRenamedFile_lower(_ value: FfiRenamedFile) -> RustBuffer {
+@Sendable public func FfiConverterTypeFfiRenamedFile_lower(_ value: FfiRenamedFile) -> RustBuffer {
     return FfiConverterTypeFfiRenamedFile.lower(value)
 }
 
@@ -1806,7 +1828,7 @@ public func FfiConverterTypeFfiStepImages_lift(_ buf: RustBuffer) throws -> FfiS
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFfiStepImages_lower(_ value: FfiStepImages) -> RustBuffer {
+@Sendable public func FfiConverterTypeFfiStepImages_lower(_ value: FfiStepImages) -> RustBuffer {
     return FfiConverterTypeFfiStepImages.lower(value)
 }
 
@@ -1911,7 +1933,7 @@ public func FfiConverterTypeFfiTreeNode_lift(_ buf: RustBuffer) throws -> FfiTre
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFfiTreeNode_lower(_ value: FfiTreeNode) -> RustBuffer {
+@Sendable public func FfiConverterTypeFfiTreeNode_lower(_ value: FfiTreeNode) -> RustBuffer {
     return FfiConverterTypeFfiTreeNode.lower(value)
 }
 
@@ -1968,7 +1990,7 @@ public func FfiConverterTypeMetadataEntry_lift(_ buf: RustBuffer) throws -> Meta
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeMetadataEntry_lower(_ value: MetadataEntry) -> RustBuffer {
+@Sendable public func FfiConverterTypeMetadataEntry_lower(_ value: MetadataEntry) -> RustBuffer {
     return FfiConverterTypeMetadataEntry.lower(value)
 }
 
@@ -2047,7 +2069,7 @@ public func FfiConverterTypeStepImageEntry_lift(_ buf: RustBuffer) throws -> Ste
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeStepImageEntry_lower(_ value: StepImageEntry) -> RustBuffer {
+@Sendable public func FfiConverterTypeStepImageEntry_lower(_ value: StepImageEntry) -> RustBuffer {
     return FfiConverterTypeStepImageEntry.lower(value)
 }
 
@@ -2206,7 +2228,7 @@ public func FfiConverterTypeCooklangError_lift(_ buf: RustBuffer) throws -> Cook
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeCooklangError_lower(_ value: CooklangError) -> RustBuffer {
+@Sendable public func FfiConverterTypeCooklangError_lower(_ value: CooklangError) -> RustBuffer {
     return FfiConverterTypeCooklangError.lower(value)
 }
 
@@ -2290,7 +2312,7 @@ public func FfiConverterTypeFfiDirEntry_lift(_ buf: RustBuffer) throws -> FfiDir
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFfiDirEntry_lower(_ value: FfiDirEntry) -> RustBuffer {
+@Sendable public func FfiConverterTypeFfiDirEntry_lower(_ value: FfiDirEntry) -> RustBuffer {
     return FfiConverterTypeFfiDirEntry.lower(value)
 }
 
@@ -2417,7 +2439,7 @@ public func FfiConverterTypeFfiMenuItem_lift(_ buf: RustBuffer) throws -> FfiMen
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFfiMenuItem_lower(_ value: FfiMenuItem) -> RustBuffer {
+@Sendable public func FfiConverterTypeFfiMenuItem_lower(_ value: FfiMenuItem) -> RustBuffer {
     return FfiConverterTypeFfiMenuItem.lower(value)
 }
 
@@ -3148,118 +3170,118 @@ private enum InitializationResult {
 // the code inside is only computed once.
 private let initializationResult: InitializationResult = {
     // Get the bindings contract version from our ComponentInterface
-    let bindings_contract_version = 30
+    let bindings_contract_version = 33
     // Get the scaffolding contract version by calling the into the dylib
     let scaffolding_contract_version = ffi_cooklang_find_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_build_tree() != 33412) {
+    if (uniffi_cooklang_find_checksum_func_build_tree() != 19935) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_companion_files() != 52065) {
+    if (uniffi_cooklang_find_checksum_func_companion_files() != 12883) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_count_recipes() != 13747) {
+    if (uniffi_cooklang_find_checksum_func_count_recipes() != 44396) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_folder_pictures() != 62021) {
+    if (uniffi_cooklang_find_checksum_func_folder_pictures() != 48211) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_get_recipe() != 6416) {
+    if (uniffi_cooklang_find_checksum_func_get_recipe() != 11777) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_library_version() != 3771) {
+    if (uniffi_cooklang_find_checksum_func_library_version() != 54412) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_list_dir() != 24858) {
+    if (uniffi_cooklang_find_checksum_func_list_dir() != 62658) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_list_menus_between() != 19402) {
+    if (uniffi_cooklang_find_checksum_func_list_menus_between() != 48361) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_list_menus_for_date() != 56278) {
+    if (uniffi_cooklang_find_checksum_func_list_menus_for_date() != 63961) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_parse_menu() != 38383) {
+    if (uniffi_cooklang_find_checksum_func_parse_menu() != 3673) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_parse_menu_content() != 51927) {
+    if (uniffi_cooklang_find_checksum_func_parse_menu_content() != 42201) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_recipe_from_content() != 10729) {
+    if (uniffi_cooklang_find_checksum_func_recipe_from_content() != 25777) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_recipe_from_path() != 52544) {
+    if (uniffi_cooklang_find_checksum_func_recipe_from_path() != 36223) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_renamed_companions() != 13313) {
+    if (uniffi_cooklang_find_checksum_func_renamed_companions() != 13155) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_resolve_reference() != 38210) {
+    if (uniffi_cooklang_find_checksum_func_resolve_reference() != 22201) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_search() != 48252) {
+    if (uniffi_cooklang_find_checksum_func_search() != 12566) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_func_search_with_metadata_filter() != 61491) {
+    if (uniffi_cooklang_find_checksum_func_search_with_metadata_filter() != 4690) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_companion_files() != 61528) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_companion_files() != 48673) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_content() != 9216) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_content() != 37906) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_file_name() != 191) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_file_name() != 45152) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_get_metadata_value() != 61982) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_get_metadata_value() != 64052) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_get_step_image() != 32367) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_get_step_image() != 7357) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_is_menu() != 46635) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_is_menu() != 43831) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_metadata() != 42296) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_metadata() != 57114) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_name() != 36828) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_name() != 20169) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_path() != 23295) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_path() != 53942) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_related_files() != 58393) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_related_files() != 2602) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_step_images() != 49242) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_step_images() != 7928) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_tags() != 6465) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_tags() != 43494) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_title_image() != 47540) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipeentry_title_image() != 16615) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipetree_all_nodes() != 8106) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipetree_all_nodes() != 38225) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipetree_all_recipes() != 46957) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipetree_all_recipes() != 14453) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipetree_get_child() != 5023) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipetree_get_child() != 12457) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipetree_get_recipe_at_path() != 46588) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipetree_get_recipe_at_path() != 35965) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipetree_recipe() != 40795) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipetree_recipe() != 54327) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_find_checksum_method_ffirecipetree_root() != 15773) {
+    if (uniffi_cooklang_find_checksum_method_ffirecipetree_root() != 63787) {
         return InitializationResult.apiChecksumMismatch
     }
 

@@ -2,6 +2,9 @@
 package_name = "org.cooklang.find"
 generate_immutable_records = true
 android = true
+# Without it the bindings call `Reference.reachabilityFence`, which Android has
+# only from API 28; the package declares minSdk 21.
+java_8_compatible = true
 
 [bindings.swift]
 ffi_module_name = "CooklangFindFFI"

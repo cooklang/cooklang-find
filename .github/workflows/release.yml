@@ -152,9 +152,9 @@ jobs:
 
       - name: Build Android targets
         run: |
-          cargo ndk --target aarch64-linux-android --platform 21 build --release
-          cargo ndk --target armv7-linux-androideabi --platform 21 build --release
-          cargo ndk --target x86_64-linux-android --platform 21 build --release
+          cargo ndk --target aarch64-linux-android --platform 28 build --release
+          cargo ndk --target armv7-linux-androideabi --platform 28 build --release
+          cargo ndk --target x86_64-linux-android --platform 28 build --release
 
       - name: Generate Kotlin bindings
         run: |
@@ -195,7 +195,7 @@ jobs:
               compileSdk = 34
 
               defaultConfig {
-                  minSdk = 21
+                  minSdk = 28
                   testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
                   consumerProguardFiles("consumer-rules.pro")
               }
@@ -515,7 +515,7 @@ jobs:
               compileSdk = 34
 
               defaultConfig {
-                  minSdk = 21
+                  minSdk = 28
                   testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
                   consumerProguardFiles("consumer-rules.pro")
 

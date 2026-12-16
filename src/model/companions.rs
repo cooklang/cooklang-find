@@ -7,12 +7,14 @@
 //!
 //! `N` and `S` are one-based plain decimals, no leading zero. `ext` is one
 //! of [`IMAGE_EXTENSIONS`], in any ASCII case. `Name` is the recipe file's
-//! stem, so `Dr.Cook.cook` owns `Dr.Cook.jpg`. Referenced recipes are
+//! stem, so `Dr.Cook.cook` owns `Dr.Cook.jpg`; an accented letter matches
+//! whether it is stored composed or decomposed. Referenced recipes are
 //! never companions.
 
 use camino::{Utf8Path, Utf8PathBuf};
 use serde::Serialize;
 use std::fs;
+use unicode_normalization::UnicodeNormalization;
 
 /// Image extensions a recipe's companions may have, in preference order
 /// when one slot has several files. Matched ignoring ASCII case.
@@ -65,7 +67,7 @@ pub(crate) fn scan(recipe_path: &Utf8Path) -> Vec<(Slot, Utf8PathBuf)> {
 /// `Name.ext` → `Title`, `Name.N.ext` → `Linear(N)`, `Name.S.N.ext` →
 /// `Sectioned(S, N)`, with the extension's rank in [`IMAGE_EXTENSIONS`].
 fn classify(file_name: &str, stem: &str) -> Option<(Slot, usize)> {
-    let rest = file_name.strip_prefix(stem)?.strip_prefix('.')?;
+    let rest = after_stem(file_name, stem)?;
     let (numbers, ext) = match rest.rsplit_once('.') {
         Some((numbers, ext)) => (Some(numbers), ext),
         None => (None, rest),
@@ -85,6 +87,27 @@ fn classify(file_name: &str, stem: &str) -> Option<(Slot, usize)> {
         }
     };
     Some((slot, rank))
+}
+
+/// What follows `stem` and its dot in `file_name`.
+///
+/// `è` can be stored as one character or as `e` and a combining accent.
+/// Apple's frameworks hand paths over decomposed whatever the disk holds,
+/// and files synced from other systems are mostly composed, so a recipe
+/// and its image may be spelled differently. The two are the same name.
+fn after_stem<'a>(file_name: &'a str, stem: &str) -> Option<&'a str> {
+    if let Some(rest) = file_name.strip_prefix(stem) {
+        if let Some(rest) = rest.strip_prefix('.') {
+            return Some(rest);
+        }
+    }
+    if file_name.is_ascii() || stem.is_ascii() {
+        return None;
+    }
+    file_name
+        .match_indices('.')
+        .find(|(dot, _)| file_name[..*dot].nfc().eq(stem.nfc()))
+        .map(|(dot, _)| &file_name[dot + 1..])
 }
 
 /// A one-based step or section number: ASCII digits only, no leading zero.
@@ -138,8 +161,8 @@ pub fn renamed_companions(from: &Utf8Path, to: &Utf8Path) -> Vec<RenamedFile> {
     companion_files(from)
         .into_iter()
         .filter_map(|path| {
-            let rest = path.file_name()?.strip_prefix(old_stem)?;
-            let to = new_dir.join(format!("{new_stem}{rest}"));
+            let rest = after_stem(path.file_name()?, old_stem)?;
+            let to = new_dir.join(format!("{new_stem}.{rest}"));
             (to != path).then_some(RenamedFile { from: path, to })
         })
         .collect()
@@ -354,6 +377,45 @@ mod tests {
                 dir.join("Dr.Cook.2.jpg").to_string(),
                 dir.join("Dr.Who.2.jpg").to_string()
             )]
+        );
+    }
+
+    const COMPOSED: &str = "Cr\u{e8}me v1.2";
+    const DECOMPOSED: &str = "Cre\u{300}me v1.2";
+
+    #[test]
+    fn composed_and_decomposed_names_are_the_same() {
+        for (file, stem) in [(COMPOSED, DECOMPOSED), (DECOMPOSED, COMPOSED)] {
+            assert_eq!(
+                classify(&format!("{file}.jpg"), stem),
+                Some((Slot::Title, 0))
+            );
+            assert_eq!(
+                classify(&format!("{file}.2.3.PNG"), stem),
+                Some((Slot::Sectioned(2, 3), 2))
+            );
+        }
+        // Another letter, not another spelling.
+        assert_eq!(classify("Creme v1.2.jpg", COMPOSED), None);
+        assert_eq!(classify("Cr\u{e9}me v1.2.jpg", DECOMPOSED), None);
+    }
+
+    #[test]
+    fn finds_and_renames_images_spelled_the_other_way() {
+        let (_t, dir) = root();
+        touch(&dir, &format!("{COMPOSED}.jpg"));
+        touch(&dir, &format!("{COMPOSED}.1.jpg"));
+        // As Apple's frameworks would pass the path of a composed file.
+        let recipe = dir.join(format!("{DECOMPOSED}.cook"));
+
+        assert_eq!(companion_files(&recipe).len(), 2);
+        let renamed = renamed_companions(&recipe, &dir.join("Pasta.cook"));
+        assert_eq!(
+            renamed
+                .iter()
+                .map(|r| r.to.file_name().unwrap())
+                .collect::<Vec<_>>(),
+            vec!["Pasta.jpg", "Pasta.1.jpg"]
         );
     }
 }

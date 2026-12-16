@@ -46,7 +46,7 @@ get_abi_for_target() {
     esac
 }
 
-MIN_API=21
+MIN_API=28
 
 # Check for required tools
 check_requirements() {
@@ -225,7 +225,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        minSdk = 21
+        minSdk = 28
 
         consumerProguardFiles("consumer-rules.pro")
     }

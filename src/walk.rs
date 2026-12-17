@@ -1,6 +1,7 @@
 //! The directory walk shared by every function that discovers recipe files.
 
 use camino::Utf8Path;
+use unicode_normalization::UnicodeNormalization;
 
 /// Glob `pattern`, skipping hidden files and directories.
 ///
@@ -31,6 +32,16 @@ pub(crate) fn glob_visible(pattern: &str) -> Result<glob::Paths, glob::PatternEr
 pub(crate) fn has_extension(path: &Utf8Path, ext: &str) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+}
+
+/// Whether two names are the same, however their accents are stored.
+///
+/// `è` can be stored as one character or as `e` and a combining accent.
+/// Apple's frameworks hand paths over decomposed whatever the disk holds,
+/// and typed text and files synced from other systems are mostly composed,
+/// so one name may be spelled in two ways.
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
+    a == b || (!a.is_ascii() && !b.is_ascii() && a.nfc().eq(b.nfc()))
 }
 
 /// Whether `path` names a `.cook` or `.menu` file, ignoring case.

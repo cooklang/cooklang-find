@@ -11,10 +11,10 @@
 //! whether it is stored composed or decomposed. Referenced recipes are
 //! never companions.
 
+use crate::walk::same_name;
 use camino::{Utf8Path, Utf8PathBuf};
 use serde::Serialize;
 use std::fs;
-use unicode_normalization::UnicodeNormalization;
 
 /// Image extensions a recipe's companions may have, in preference order
 /// when one slot has several files. Matched ignoring ASCII case.
@@ -89,12 +89,8 @@ fn classify(file_name: &str, stem: &str) -> Option<(Slot, usize)> {
     Some((slot, rank))
 }
 
-/// What follows `stem` and its dot in `file_name`.
-///
-/// `è` can be stored as one character or as `e` and a combining accent.
-/// Apple's frameworks hand paths over decomposed whatever the disk holds,
-/// and files synced from other systems are mostly composed, so a recipe
-/// and its image may be spelled differently. The two are the same name.
+/// What follows `stem` and its dot in `file_name`. The two may store their
+/// accents differently, see [`same_name`].
 fn after_stem<'a>(file_name: &'a str, stem: &str) -> Option<&'a str> {
     if let Some(rest) = file_name.strip_prefix(stem) {
         if let Some(rest) = rest.strip_prefix('.') {
@@ -106,7 +102,7 @@ fn after_stem<'a>(file_name: &'a str, stem: &str) -> Option<&'a str> {
     }
     file_name
         .match_indices('.')
-        .find(|(dot, _)| file_name[..*dot].nfc().eq(stem.nfc()))
+        .find(|(dot, _)| same_name(&file_name[..*dot], stem))
         .map(|(dot, _)| &file_name[dot + 1..])
 }
 

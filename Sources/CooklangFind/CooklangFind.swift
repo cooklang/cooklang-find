@@ -2343,7 +2343,7 @@ public enum FfiMenuItem: Equatable, Hashable {
     case text(text: String
     )
     /**
-     * A `-- comment`
+     * A `-- comment`, or a `> note` line (consecutive ones make one note)
      */
     case note(text: String
     )

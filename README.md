@@ -309,7 +309,8 @@ in the [Cooklang conventions](https://cooklang.org/docs/conventions/).
 collection. References resolve against the collection root, never the
 referencing file's folder, so the same reference means the same file from
 anywhere in the tree. `.cook` is tried before `.menu`; a reference that
-leaves the root is `None`.
+leaves the root is `None`. An accented letter matches whether it is stored as
+one character or as a letter and a combining accent.
 
 ```rust
 use cooklang_find::{resolve_reference, RecipeEntry};

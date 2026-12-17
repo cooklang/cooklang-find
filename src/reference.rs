@@ -7,7 +7,7 @@
 //! lexer breaks a word at `.` and `/` and so never accepts a braceless
 //! `@./Pesto`; do not "fix" it to match the parser.
 
-use crate::walk::has_extension;
+use crate::walk::{has_extension, same_name};
 use camino::{Utf8Path, Utf8PathBuf};
 use regex::Regex;
 use std::borrow::Cow;
@@ -173,8 +173,11 @@ pub(crate) fn extract_references(content: &str) -> Vec<String> {
 /// for every reference, `<name>.cook` and `<name>.menu` are tried, so
 /// `./Dr.Cook` still finds `Dr.Cook.cook`. The folder is listed once and
 /// the extension is compared ignoring ASCII case, so `./Pesto` finds
-/// `Pesto.COOK` on any filesystem; the stem must match exactly. The first
-/// existing regular file wins, in its real spelling; `None` otherwise.
+/// `Pesto.COOK` on any filesystem. The stem and the folders must match
+/// exactly, except that an accented letter matches whether it is stored
+/// composed or decomposed; a name stored as the reference writes it comes
+/// before one that is not. The first existing regular file wins, in its real
+/// spelling; `None` otherwise.
 /// Symlinks are not followed for the containment check. `\` is treated as a
 /// separator too, so a Windows-style reference cannot smuggle `..` past the
 /// check; a name containing `\` is not addressable. A leading `/` is
@@ -196,7 +199,9 @@ pub fn resolve_reference(base_dir: &Utf8Path, reference: &str) -> Option<Utf8Pat
     let name = segments.pop()?;
     let dir = segments
         .iter()
-        .fold(base_dir.to_path_buf(), |dir, segment| dir.join(segment));
+        .fold(base_dir.to_path_buf(), |dir, segment| {
+            subfolder(&dir, segment)
+        });
     if !dir.starts_with(base_dir) {
         return None;
     }
@@ -215,20 +220,43 @@ pub fn resolve_reference(base_dir: &Utf8Path, reference: &str) -> Option<Utf8Pat
         .filter_map(|entry| entry.file_name().into_string().ok())
         .collect();
     names.sort();
-    wanted.iter().find_map(|want| {
+    let find = |want: &str, same_stem: fn(&str, &str) -> bool| {
         names
             .iter()
-            .filter(|have| same_file_name(have, want))
+            .filter(|have| same_file_name(have, want, same_stem))
             .map(|have| dir.join(have))
             .find(|path| path.is_file())
-    })
+    };
+    wanted
+        .iter()
+        .find_map(|want| find(want, |a, b| a == b).or_else(|| find(want, same_name)))
 }
 
-/// Same stem, and the same extension ignoring ASCII case.
-fn same_file_name(have: &str, want: &str) -> bool {
+/// The folder `name` in `dir`: as written if it is there, else one whose
+/// accents are stored the other way. Filesystems other than Apple's tell
+/// the two apart.
+fn subfolder(dir: &Utf8Path, name: &str) -> Utf8PathBuf {
+    let as_written = dir.join(name);
+    if name.is_ascii() || as_written.is_dir() {
+        return as_written;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return as_written;
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|have| same_name(have, name))
+        .map(|have| dir.join(have))
+        .find(|path| path.is_dir())
+        .unwrap_or(as_written)
+}
+
+/// The same stem by `same_stem`, and the same extension ignoring ASCII case.
+fn same_file_name(have: &str, want: &str, same_stem: fn(&str, &str) -> bool) -> bool {
     match (have.rsplit_once('.'), want.rsplit_once('.')) {
         (Some((have_stem, have_ext)), Some((want_stem, want_ext))) => {
-            have_stem == want_stem && have_ext.eq_ignore_ascii_case(want_ext)
+            same_stem(have_stem, want_stem) && have_ext.eq_ignore_ascii_case(want_ext)
         }
         _ => have == want,
     }
@@ -438,6 +466,67 @@ mod tests {
         let (_t, dir) = root();
         let upper = touch(&dir, "Pesto.COOK");
         assert_eq!(resolve_reference(&dir, "./Pesto"), Some(upper));
+    }
+
+    /// `Crème` with the accent as part of the letter, and as a mark after it.
+    const CREME: [&str; 2] = ["Cr\u{e8}me", "Cre\u{300}me"];
+
+    #[test]
+    fn an_accent_matches_however_it_is_stored() {
+        for file in CREME {
+            for reference in CREME {
+                for ext in ["cook", "menu"] {
+                    let (_t, dir) = root();
+                    let path = touch(&dir, &format!("{file}.{ext}"));
+                    let found = resolve_reference(&dir, &format!("./{reference}"));
+                    assert_eq!(found.as_ref(), Some(&path), "{file:?} by {reference:?}");
+                    let found = resolve_reference(&dir, &format!("./{reference}.{ext}"));
+                    assert_eq!(found, Some(path), "{file:?} by {reference:?}.{ext}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_accent_in_a_folder_matches_however_it_is_stored() {
+        for folder in CREME {
+            for reference in CREME {
+                let (_t, dir) = root();
+                touch(&dir, &format!("Sweet/{folder}/Cold/Custard.cook"));
+                let found = resolve_reference(&dir, &format!("./Sweet/{reference}/Cold/Custard"));
+                // Not the path itself: macOS finds the folder by either
+                // spelling and the reference's is kept.
+                assert!(
+                    found.is_some_and(|path| path.is_file()),
+                    "{folder:?} by {reference:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_different_letter_is_not_the_same_name() {
+        let (_t, dir) = root();
+        touch(&dir, "Creme.cook");
+        touch(&dir, "Cr\u{e9}me.cook");
+        for reference in CREME {
+            assert_eq!(resolve_reference(&dir, &format!("./{reference}")), None);
+        }
+    }
+
+    /// Linux can hold both spellings side by side; macOS sees one name.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_spelling_as_written_wins_over_the_other_one() {
+        let (_t, dir) = root();
+        let files = CREME.map(|name| touch(&dir, &format!("{name}.cook")));
+        let nested = CREME.map(|name| touch(&dir, &format!("{name}/Custard.cook")));
+        for (i, name) in CREME.iter().enumerate() {
+            let found = resolve_reference(&dir, &format!("./{name}"));
+            assert_eq!(found.as_ref(), Some(&files[i]));
+            let found = resolve_reference(&dir, &format!("./{name}/Custard"));
+            assert_eq!(found.as_ref(), Some(&nested[i]));
+        }
     }
 
     #[test]

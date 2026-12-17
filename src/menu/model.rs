@@ -83,7 +83,8 @@ pub enum MenuItem {
     /// space; a single leading/trailing space is kept so items can be
     /// concatenated as-is.
     Text { text: String },
-    /// A `-- comment`.
+    /// A `-- comment`, or a `> note` line. Consecutive `> ` lines make
+    /// one note; components in it stay text.
     Note { text: String },
     /// Separates items written on different lines of the same meal. Never
     /// the first or last item of a meal.

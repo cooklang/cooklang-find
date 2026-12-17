@@ -176,6 +176,7 @@ Breakfast (08:30):
 Dinner:
 - @./Risotto{}
 -- save leftovers for lunch
+> Freeze half.
 
 == Sunday (2026-03-08) ==
 
@@ -196,7 +197,9 @@ Menu { name: "Week 10", metadata, sections }
    └─ MenuMeal { meal_type: "Dinner", time: None }
       ├─ RecipeReference { name: "Risotto", path: "Risotto", .. }
       ├─ LineBreak
-      └─ Note { text: "save leftovers for lunch" }
+      ├─ Note { text: "save leftovers for lunch" }
+      ├─ LineBreak
+      └─ Note { text: "Freeze half." }
 ```
 
 - `date` is the first `YYYY-MM-DD` in the section header; `time` comes from a
@@ -204,6 +207,8 @@ Menu { name: "Week 10", metadata, sections }
 - Quantities are kept as written (`"1/2"`, `"2"`). Items before the first meal
   header get `meal_type: None`.
 - `LineBreak` separates the lines of a meal, so items can be rendered in order.
+- A `-- comment` or a `> note` line becomes a `Note`. Consecutive `> ` lines
+  make one note, and anything in it, `@` components included, stays text.
 - `MenuItem` is `#[non_exhaustive]`; match it with a wildcard arm.
 
 ```rust

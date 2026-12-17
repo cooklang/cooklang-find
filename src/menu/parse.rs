@@ -119,12 +119,16 @@ struct Builder {
     sections: Vec<MenuSection>,
     section: MenuSection,
     meal: MenuMeal,
+    /// The previous line was a `> ` note, so a `> ` line now continues it.
+    in_note: bool,
 }
 
 impl Builder {
     fn line(&mut self, raw: &str) {
         let trimmed = raw.trim();
+        let continues_note = std::mem::take(&mut self.in_note);
         // Blank lines, `---` rules, and deprecated `>>` metadata carry no items.
+        // A single `>` starts a note, below.
         if trimmed.is_empty() || is_rule(trimmed) || trimmed.starts_with(">>") {
             return;
         }
@@ -134,6 +138,10 @@ impl Builder {
         }
 
         let line = trimmed.strip_suffix('\\').unwrap_or(trimmed).trim_end();
+        if let Some(note) = line.strip_prefix('>') {
+            self.push_block_note(note, continues_note);
+            return;
+        }
         let line = strip_bullet(line);
         let rest = match MealHeader::parse(line) {
             Some(header) => {
@@ -152,6 +160,12 @@ impl Builder {
     fn push_line_items(&mut self, text: &str) {
         let mut items = Vec::new();
         scan_items(text, &mut items);
+        self.append_line(items);
+    }
+
+    /// Appends one line's `items` to the current meal, after a
+    /// [`MenuItem::LineBreak`] when the meal already has items.
+    fn append_line(&mut self, mut items: Vec<MenuItem>) {
         if items.is_empty() {
             return;
         }
@@ -159,6 +173,25 @@ impl Builder {
             self.meal.items.push(MenuItem::LineBreak);
         }
         self.meal.items.append(&mut items);
+    }
+
+    /// Adds a `> ` note line to the current meal. Its components stay text,
+    /// as in a Cooklang note block. Consecutive `> ` lines make one note,
+    /// their text joined by spaces.
+    fn push_block_note(&mut self, text: &str, continues_note: bool) {
+        self.in_note = true;
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.is_empty() {
+            return;
+        }
+        if continues_note {
+            if let Some(MenuItem::Note { text: note }) = self.meal.items.last_mut() {
+                note.push(' ');
+                note.push_str(&text);
+                return;
+            }
+        }
+        self.append_line(vec![MenuItem::Note { text }]);
     }
 
     fn start_section(&mut self, name: &str) {
@@ -834,6 +867,137 @@ mod tests {
         assert_eq!(
             menu.sections[0].meals,
             vec![meal(None, None, vec![reference("Stew", None, None)])]
+        );
+    }
+
+    #[test]
+    fn block_note_is_note() {
+        let content = indoc! {r"
+            ==Thursday (2026-12-10)==
+
+            Dinner: \
+            - @./Red lentil dal{2%servings}
+
+            > Leftover dal from Monday.
+        "};
+
+        let menu = Menu::parse(content, "m");
+
+        assert_eq!(
+            menu.sections[0].meals,
+            vec![meal(
+                Some("Dinner"),
+                None,
+                vec![
+                    reference("Red lentil dal", Some("2"), Some("servings")),
+                    MenuItem::LineBreak,
+                    note("Leftover dal from Monday."),
+                ]
+            )]
+        );
+    }
+
+    #[test]
+    fn block_note_keeps_components_as_text() {
+        let menu = Menu::parse("= Day 1\n> use @./Stew{} and @eggs{2} -- later\n", "m");
+
+        assert_eq!(
+            menu.sections[0].meals,
+            vec![meal(
+                None,
+                None,
+                vec![note("use @./Stew{} and @eggs{2} -- later")]
+            )]
+        );
+    }
+
+    #[test]
+    fn block_note_needs_no_space_after_marker() {
+        let menu = Menu::parse("= Day 1\n>Prep   the night before\n", "m");
+
+        assert_eq!(
+            menu.sections[0].meals,
+            vec![meal(None, None, vec![note("Prep the night before")])]
+        );
+    }
+
+    #[test]
+    fn bare_block_note_marker_is_skipped() {
+        let menu = Menu::parse("= Day 1\n>\n@eggs{}\n", "m");
+
+        assert_eq!(
+            menu.sections[0].meals,
+            vec![meal(None, None, vec![ingredient("eggs", None, None)])]
+        );
+    }
+
+    #[test]
+    fn consecutive_block_note_lines_are_one_note() {
+        let menu = Menu::parse(
+            "= Day 1\n> Soak the beans\n>\n> overnight.\n\n> Buy bread.\n",
+            "m",
+        );
+
+        assert_eq!(
+            menu.sections[0].meals,
+            vec![meal(
+                None,
+                None,
+                vec![
+                    note("Soak the beans overnight."),
+                    MenuItem::LineBreak,
+                    note("Buy bread."),
+                ]
+            )]
+        );
+    }
+
+    #[test]
+    fn block_note_ends_at_the_next_line_without_marker() {
+        let menu = Menu::parse(
+            "= Day 1\nDinner:\n- @./Stew{}\n> with bread\n- @./Salad{}\n",
+            "m",
+        );
+
+        assert_eq!(
+            menu.sections[0].meals,
+            vec![meal(
+                Some("Dinner"),
+                None,
+                vec![
+                    reference("Stew", None, None),
+                    MenuItem::LineBreak,
+                    note("with bread"),
+                    MenuItem::LineBreak,
+                    reference("Salad", None, None),
+                ]
+            )]
+        );
+    }
+
+    #[test]
+    fn block_note_does_not_continue_into_the_next_section() {
+        let menu = Menu::parse("= Day 1\n> Shop early\n= Day 2\n> Rest\n", "m");
+
+        assert_eq!(
+            menu.sections[0].meals,
+            vec![meal(None, None, vec![note("Shop early")])]
+        );
+        assert_eq!(
+            menu.sections[1].meals,
+            vec![meal(None, None, vec![note("Rest")])]
+        );
+    }
+
+    #[test]
+    fn block_note_starts_a_line_only() {
+        assert_eq!(
+            Menu::parse("= Day 1\nDinner: @./Stew{} > soup\n", "m").sections[0].meals,
+            vec![meal(
+                Some("Dinner"),
+                None,
+                vec![reference("Stew", None, None), text(" > soup")]
+            )]
         );
     }
 

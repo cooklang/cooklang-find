@@ -505,7 +505,7 @@ pub enum FfiMenuItem {
     },
     /// Connecting text
     Text { text: String },
-    /// A `-- comment`
+    /// A `-- comment`, or a `> note` line (consecutive ones make one note)
     Note { text: String },
     /// Separates items written on different lines of the same meal
     LineBreak,

@@ -78,7 +78,8 @@ pub fn list_menus_for_date<P: AsRef<Utf8Path>>(
 ) -> Result<Vec<RecipeEntry>, MenuError> {
     let mut menus = Vec::new();
     for_each_menu_file(base_dirs, |path, content| {
-        if content
+        let text = content.strip_prefix('\u{feff}').unwrap_or(&content);
+        if text
             .lines()
             .any(|line| section_header_contains_date(line, date))
         {
@@ -233,6 +234,16 @@ mod tests {
     fn includes_menu_with_matching_date_section() {
         let (_t, dir) = temp_dir();
         write_file(&dir, "week.menu", "= 2026-06-24\n\nServe @pancakes{}\n");
+
+        let results = list_menus_for_date(&[&dir], "2026-06-24").unwrap();
+
+        assert_eq!(results.len(), 1);
+    }
+
+    #[test]
+    fn includes_menu_with_a_bom_before_the_date_section() {
+        let (_t, dir) = temp_dir();
+        write_file(&dir, "week.menu", "\u{feff}= 2026-06-24\n\n@pancakes{}\n");
 
         let results = list_menus_for_date(&[&dir], "2026-06-24").unwrap();
 

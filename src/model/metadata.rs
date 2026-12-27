@@ -262,6 +262,8 @@ where
         None => return Ok(None), // Empty file
     };
 
+    // `trim` leaves a byte order mark in place, so it has to go first
+    let first_line = first_line.strip_prefix('\u{feff}').unwrap_or(&first_line);
     if !first_line.trim().eq("---") {
         return Ok(None); // No frontmatter
     }
@@ -327,6 +329,23 @@ mod tests {
         lines.extend((0..MAX_FRONTMATTER_LINES + 5).map(|n| format!("k{n}: {n}")));
 
         assert_eq!(metadata_of(&lines).title(), None);
+    }
+
+    /// Windows editors often save UTF-8 with a byte order mark.
+    #[test]
+    fn front_matter_behind_a_bom_is_read() {
+        let lines = ["\u{feff}---", "title: a\u{feff}b", "---"].map(String::from);
+        assert_eq!(metadata_of(&lines).title(), Some("a\u{feff}b"));
+    }
+
+    #[test]
+    fn only_one_bom_at_the_very_start_is_skipped() {
+        for lines in [
+            ["\u{feff}\u{feff}---", "title: T", "---"],
+            ["---", "title: T", "\u{feff}---"],
+        ] {
+            assert_eq!(metadata_of(&lines.map(String::from)).title(), None);
+        }
     }
 
     #[test]

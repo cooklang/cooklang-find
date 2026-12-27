@@ -841,6 +841,30 @@ mod tests {
     }
 
     #[test]
+    fn test_recipe_metadata_behind_a_bom() {
+        let temp_dir = TempDir::new().unwrap();
+        let dir = Utf8Path::from_path(temp_dir.path()).unwrap();
+        let content = "\u{feff}---\r\ntitle: Soup\r\nimage: https://example.com/soup.jpg\r\ntags: [easy]\r\n---\r\n\r\nHeat @stock{}.\r\n";
+        let path = create_test_recipe(dir, "file_stem", content);
+        assert!(fs::read(&path).unwrap().starts_with(b"\xef\xbb\xbf---"));
+
+        for recipe in [
+            RecipeEntry::from_path(path.clone()).unwrap(),
+            RecipeEntry::from_path_lazy(path),
+            RecipeEntry::from_content(content.to_string(), None).unwrap(),
+        ] {
+            assert_eq!(recipe.name().as_deref(), Some("Soup"));
+            assert_eq!(
+                recipe.title_image().as_deref(),
+                Some("https://example.com/soup.jpg")
+            );
+            assert_eq!(recipe.tags(), vec!["easy".to_string()]);
+            // The text itself is handed back as it was written.
+            assert_eq!(recipe.content().unwrap(), content);
+        }
+    }
+
+    #[test]
     fn test_recipe_with_metadata_image() {
         let content = indoc! {r#"
             ---

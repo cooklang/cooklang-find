@@ -166,7 +166,7 @@ fn parse_fraction(s: &str) -> Option<f64> {
     let (numerator, denominator) = s.split_once('/')?;
     let numerator = parse_integer(numerator)?;
     let denominator = parse_integer(denominator)?;
-    (denominator != 0.0).then(|| numerator / denominator)
+    (denominator != 0.0).then_some(numerator / denominator)
 }
 
 fn value_number(value: &Value) -> Option<f64> {

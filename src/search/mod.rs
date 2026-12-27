@@ -602,6 +602,17 @@ mod tests {
     }
 
     #[test]
+    fn filter_by_metadata_matches_a_file_with_a_bom() {
+        let temp_dir = TempDir::new().unwrap();
+        let dir = Utf8PathBuf::from_path_buf(temp_dir.path().to_path_buf()).unwrap();
+        create_test_recipe(&dir, "stew", "\u{feff}---\ncuisine: Korean\n---\n\nBody");
+
+        let filter =
+            MetadataFilter::from_json(r#"{"where": {"cuisine": {"equals": "Korean"}}}"#).unwrap();
+        assert_eq!(filter_by_metadata(&dir, &filter).unwrap().len(), 1);
+    }
+
+    #[test]
     fn filter_by_metadata_sorts_results_by_path() {
         let temp_dir = TempDir::new().unwrap();
         let dir = Utf8PathBuf::from_path_buf(temp_dir.path().to_path_buf()).unwrap();

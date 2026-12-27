@@ -23,8 +23,8 @@ let package = Package(
         ),
         .binaryTarget(
             name: "CooklangFindFFI",
-            url: "https://github.com/cooklang/cooklang-find/releases/download/v0.14.3/CooklangFindFFI.xcframework.zip",
-            checksum: "f00b90374101b07c625f28c96143f2fde4a470644539ec597accf5cef374a59b"
+            url: "https://github.com/cooklang/cooklang-find/releases/download/v0.14.4/CooklangFindFFI.xcframework.zip",
+            checksum: "d4e2aa64994065c03b7d3e3ce52b5c7679bd3dbf8cd9c1e0798d13f27b17fa10"
         ),
     ]
 )
